@@ -1,24 +1,26 @@
-﻿using System;
-using Microsoft.Owin;
+using System;
 using System.Security.Claims;
 using System.Threading.Tasks;
-using System.Web;
 using Bookstore.Domain.Customers;
+using Microsoft.AspNetCore.Owin;
+
+using Microsoft.AspNetCore.Http;
+
 
 namespace Bookstore.Web.Helpers
 {
-    public class LocalAuthenticationMiddleware : OwinMiddleware
-    {
-        private const string UserId = "FB6135C7-1464-4A72-B74E-4B63D343DD09";
+public class LocalAuthenticationMiddleware     {
+RequestDelegate _next = null;        private const string UserId = "FB6135C7-1464-4A72-B74E-4B63D343DD09";
 
         private readonly ICustomerService _customerService;
+        private readonly IHttpContextAccessor _httpContextAccessor;
 
-        public LocalAuthenticationMiddleware(OwinMiddleware next, ICustomerService customerService) : base(next)
-        {
+        public LocalAuthenticationMiddleware(RequestDelegate next, ICustomerService customerService, IHttpContextAccessor httpContextAccessor)         {
             _customerService = customerService;
+            _next = next;
+            _httpContextAccessor = httpContextAccessor;
         }
-
-        public override async Task Invoke(IOwinContext context)
+public async Task Invoke(HttpContext context)
         {
             if (context.Request.Path.Value.StartsWith("/Authentication/Login"))
             {
@@ -26,27 +28,28 @@ namespace Bookstore.Web.Helpers
 
                 await SaveCustomerDetailsAsync();
 
-                var userCookie = new HttpCookie("LocalAuthentication") { Expires = DateTime.Now.AddDays(1) };
-
-                HttpContext.Current.Response.Cookies.Add(userCookie);
+                var cookieOptions = new CookieOptions { Expires = DateTime.Now.AddDays(1) };
+                context.Response.Cookies.Append("LocalAuthentication", "your_value", cookieOptions);
 
                 context.Response.Redirect("/");
+                await _next.Invoke(context);
             }
-            else if (HttpContext.Current.Request.Cookies["LocalAuthentication"] != null)
+else if (/* Added by CTA: TODO: Replace HttpContext.Current with dependency injection pattern using IHttpContextAccessor. */
+_httpContextAccessor.HttpContext.Request.Cookies["LocalAuthentication"] != null)
             {
                 CreateClaimsPrincipal(context);
 
                 await SaveCustomerDetailsAsync();
 
-                await Next.Invoke(context);
+                await _next.Invoke(context);
             }
             else
             {
-                await Next.Invoke(context);
+                await _next.Invoke(context);
             }
         }
 
-        private void CreateClaimsPrincipal(IOwinContext context)
+        private void CreateClaimsPrincipal(HttpContext context)
         {
             var identity = new ClaimsIdentity("Application");
 
@@ -56,12 +59,12 @@ namespace Bookstore.Web.Helpers
             identity.AddClaim(new Claim("family_name", "User"));
             identity.AddClaim(new Claim(ClaimTypes.Role, "Administrators"));
 
-            context.Request.User = new ClaimsPrincipal(identity);
+            context.User = new ClaimsPrincipal(identity);
         }
 
         private async Task SaveCustomerDetailsAsync()
         {
-            var identity = (ClaimsIdentity)HttpContext.Current.User.Identity;
+var identity = (ClaimsIdentity)_httpContextAccessor.HttpContext.User.Identity;
 
             var dto = new CreateOrUpdateCustomerDto(
                 identity.FindFirst("nameidentifier").Value,
